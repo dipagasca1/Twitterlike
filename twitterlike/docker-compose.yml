@@ -1,0 +1,16 @@
+
+services:
+  database:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: CST8277
+      MYSQL_DATABASE: twitter_db
+      MYSQL_USER: twitter_user
+      MYSQL_PASSWORD: CST8277
+    ports:
+      - "3307:3306"
+    volumes:
+      - dbdata:/var/lib/mysql
+
+volumes:
+  dbdata:

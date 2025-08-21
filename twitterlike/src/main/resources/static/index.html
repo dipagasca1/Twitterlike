@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>App</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background-color: #f5f6fa;
+      margin: 0;
+      padding: 20px;
+    }
+
+    h1 {
+      text-align: center;
+      color: #2f3640;
+    }
+
+    #status {
+      text-align: center;
+      margin-bottom: 20px;
+      font-weight: bold;
+      color: #718093;
+    }
+
+    .card {
+      background-color: #ffffff;
+      border-radius: 10px;
+      padding: 20px;
+      margin-bottom: 20px;
+      box-shadow: 0px 2px 10px rgba(0,0,0,0.1);
+    }
+
+    h2, h3 {
+      margin-top: 0;
+    }
+
+    h2 { color: #273c75; }
+    h3 { color: #192a56; }
+
+    pre {
+      background-color: #f1f2f6;
+      padding: 15px;
+      border-radius: 8px;
+      overflow-x: auto;
+    }
+
+    ul {
+      list-style: none;
+      padding: 0;
+    }
+
+    li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background-color: #f1f2f6;
+      margin-bottom: 8px;
+      padding: 10px 15px;
+      border-radius: 5px;
+    }
+
+    button {
+      background-color: #44bd32;
+      color: #fff;
+      border: none;
+      padding: 5px 12px;
+      border-radius: 5px;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+
+    button:hover { background-color: #4cd137; }
+
+    button.unfollow { background-color: #e84118; }
+    button.unfollow:hover { background-color: #c23616; }
+
+    #follow-section { max-width: 400px; margin: auto; }
+  </style>
+</head>
+<body>
+  <h1>Welcome</h1>
+  <div id="status">Loading...</div>
+
+  <div class="card">
+    <h2>My Profile</h2>
+    <pre id="profile"></pre>
+  </div>
+
+  <div id="follow-section" class="card">
+    <h3>Users you can follow:</h3>
+    <ul id="follow-list"></ul>
+  </div>
+
+  <script>
+    const LOGIN_URL = "/oauth2/authorization/github";
+
+    function getTokenFromUrl() {
+      return new URLSearchParams(window.location.search).get("token");
+    }
+    function saveToken(token) { localStorage.setItem("apiToken", token); }
+    function getSavedToken() { return localStorage.getItem("apiToken"); }
+    function clearSavedToken() { localStorage.removeItem("apiToken"); }
+    function removeTokenFromUrl() {
+      if (window.history && window.history.replaceState) {
+        const cleanUrl = window.location.pathname + window.location.hash;
+        window.history.replaceState({}, document.title, cleanUrl);
+      }
+    }
+
+    async function apiFetch(path, options = {}) {
+      const token = getSavedToken();
+      const headers = new Headers(options.headers || {});
+      if (token) headers.set("X-API-Key", token);
+      const resp = await fetch(path, { ...options, headers });
+      if (resp.status === 401) {
+        clearSavedToken();
+        document.getElementById("status").textContent = "Session expired. Redirecting to login…";
+        window.location.href = LOGIN_URL;
+        return Promise.reject(new Error("Unauthorized"));
+      }
+      return resp.headers.get("content-type")?.includes("application/json") ? resp.json() : resp.text();
+    }
+
+    async function init() {
+      const tokenFromUrl = getTokenFromUrl();
+      if (tokenFromUrl) { saveToken(tokenFromUrl); removeTokenFromUrl(); }
+      const token = getSavedToken();
+      if (!token) { window.location.href = LOGIN_URL; return; }
+
+      document.getElementById("status").textContent = "Session started. Loading profile…";
+
+      try {
+        // Cargar perfil
+        const profile = await apiFetch("/api/protected/users/me");
+        document.getElementById("profile").textContent =
+          `Username: ${profile.username}\nRoles: ${profile.roles.join(", ")}\n` +
+          `Messages: ${profile.messages?.join(", ") || "None"}\n` +
+          `Followers: ${profile.followers?.join(", ") || "None"}\n` +
+          `Following: ${profile.following?.join(", ") || "None"}`;
+
+        // Lista de usuarios
+        const users = await apiFetch("/api/protected/users/all");
+        const followList = document.getElementById("follow-list");
+        followList.innerHTML = "";
+
+        users.forEach(user => {
+          const li = document.createElement("li");
+          li.textContent = user.username;
+
+          const btn = document.createElement("button");
+
+          if (profile.following.includes(user.username)) {
+            btn.textContent = "Unfollow";
+            btn.classList.add("unfollow");
+            btn.addEventListener("click", async () => {
+              try {
+                await apiFetch(`/api/protected/users/unfollow/${user.username}`, { method: "POST" });
+                init(); // recarga perfil
+              } catch (e) { console.error(e); alert("Error unfollowing user"); }
+            });
+          } else {
+            btn.textContent = "Follow";
+            btn.addEventListener("click", async () => {
+              try {
+                await apiFetch(`/api/protected/users/follow/${user.username}`, { method: "POST" });
+                init(); // recarga perfil
+              } catch (e) { console.error(e); alert("Error following user"); }
+            });
+          }
+
+          li.appendChild(btn);
+          followList.appendChild(li);
+        });
+
+      } catch (e) {
+        console.error("Error loading profile or users:", e);
+      }
+
+      document.getElementById("status").textContent = "";
+    }
+
+    window.addEventListener("DOMContentLoaded", init);
+  </script>
+</body>
+</html>
+
